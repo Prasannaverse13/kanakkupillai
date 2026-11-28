@@ -124,7 +124,11 @@ function findCustomer(name) {
     const p = phonetic(c.name);
     const d = distance(target, p);
     const limit = target.length <= 4 ? 1 : 2;
-    if (p === target || (d <= limit && (!best || d < best.d))) best = { c, d };
+    // a different length usually means a different person: Ramesh is not Ramu
+    const [sh, lo] = target.length <= p.length ? [target, p] : [p, target];
+    const nickname = sh.length >= 5 && lo.startsWith(sh); // Muruga for Murugan, but not Ram for Ramesh
+    const close = (Math.abs(target.length - p.length) <= 1 && target[0] === p[0]) || nickname;
+    if (p === target || (close && d <= limit && (!best || d < best.d))) best = { c, d };
   }
   return best ? best.c : null;
 }
