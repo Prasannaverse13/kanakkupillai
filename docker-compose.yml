@@ -1,0 +1,23 @@
+services:
+  kanakkupillai:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      DATA_DIR: /app/data
+      DEMO_SEED: ${DEMO_SEED:-true}
+      # All optional. The app runs fully without any key using its built in parser.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      OPENAI_TTS_MODEL: ${OPENAI_TTS_MODEL:-}
+      OPENAI_STT_MODEL: ${OPENAI_STT_MODEL:-}
+    volumes:
+      - kanakku-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  kanakku-data:

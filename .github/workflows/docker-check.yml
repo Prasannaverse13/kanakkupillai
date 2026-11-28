@@ -1,0 +1,52 @@
+# Proves the judges' command works: docker compose up, with no .env and no keys,
+# then checks the app answers on port 3000. Runs on every push.
+name: docker check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  compose-up:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make sure no .env is present (judges have none)
+        run: rm -f .env
+
+      - name: Parser tests
+        run: |
+          npm ci
+          npm test
+
+      - name: docker compose up
+        run: docker compose up -d --build
+
+      - name: Wait for the app on port 3000
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3000/health; then echo; echo "app is up"; exit 0; fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+
+      - name: Main screen and API respond without keys
+        run: |
+          curl -fsS http://localhost:3000/ | grep -q "kanakkupillai"
+          curl -fsS http://localhost:3000/api/state | grep -q '"ai":"demo-rules"'
+          curl -fsS -X POST http://localhost:3000/api/understand \
+            -H 'content-type: application/json' \
+            -d '{"text":"Ramu ku 200 kadan"}' | grep -q '"amount":200'
+          echo "main screen, state and voice parsing all work with no keys"
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop
+        if: always()
+        run: docker compose down
