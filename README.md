@@ -8,6 +8,8 @@ Kanakkupillai is a voice-first credit ledger for small grocery shop owners. The 
 
 Built for the **Scaler × Wispr “India Runs on Voice”** hackathon, Kirana Khata track.
 
+**Live demo:** https://kanakkupillai-og1i.onrender.com (free plan, built-in parser, no AI key. The first visit can take about a minute to wake up, and data resets when it restarts.)
+
 ```bash
 docker compose up
 # open http://localhost:3000
