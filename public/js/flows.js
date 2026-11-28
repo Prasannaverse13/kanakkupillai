@@ -110,7 +110,8 @@ export function openPesu({ routine = null, title = null, firstText = '' } = {}) 
       reply.textContent = err.message;
     }
     busy = false;
-    if (alive && !paused) hear();
+    // a short gap so the mic does not catch the end of our own voice
+    if (alive && !paused) setTimeout(hear, 350);
   };
 
   const hear = () => {
@@ -120,11 +121,13 @@ export function openPesu({ routine = null, title = null, firstText = '' } = {}) 
     said.textContent = 'your words appear here…';
     said.classList.remove('done', 'live');
     chime('start');
-    stopLevel = micLevel((l) => el.style.setProperty('--lvl', l.toFixed(3)));
+    const setLvl = (l) => el.style.setProperty('--lvl', l.toFixed(3));
+    stopLevel = micLevel(setLvl);
     session = listen({
       lang,
       continuous: false,
       maxMs: 20000,
+      onLevel: setLvl,
       onText: (fin, interim) => {
         const words = `${fin} ${interim === '…' ? '' : interim}`.trim();
         state('hearing you…', 'listening');
@@ -262,6 +265,7 @@ export function openRecord(mode = 'entry') {
     chime('start');
     session = listen({
       lang,
+      onLevel: (l) => meter.level?.(l),
       onText: (fin, interim) => {
         meter.bump();
         $('#stop-label', el).textContent = 'hearing you…';

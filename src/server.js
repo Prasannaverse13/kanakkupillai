@@ -36,7 +36,7 @@ const wrap = (fn) => (req, res) => {
 
 const langOf = (req) => (['ta', 'en'].includes(req.body?.lang) ? req.body.lang : store.profile().lang);
 
-app.get('/health', (req, res) => res.json({ ok: true, ai: ai.provider() || 'demo-rules', openai: oa.enabled() }));
+app.get('/health', (req, res) => res.json({ ok: true, ai: ai.provider() || 'demo-rules', openai: oa.enabled(), models: oa.models() }));
 
 app.get('/api/state', (req, res) => {
   res.json({

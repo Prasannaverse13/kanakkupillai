@@ -115,14 +115,16 @@ All variables are optional. The app runs fully without any of them.
 | `DATA_DIR` | `./data` | Folder for the ledger file |
 | `DEMO_SEED` | `true` | Load sample customers and a week of sales on first start |
 | `OPENAI_API_KEY` | empty | Turns on OpenAI understanding, talk mode, natural voice, speech to text, photo import and written insights |
-| `OPENAI_MODEL` | `gpt-4o-mini` | Chat model for understanding, talk mode, import and insights |
+| `OPENAI_MODEL` | best available | Chat model for understanding, talk mode, import and insights. Empty tries `gpt-5.4-mini`, then `gpt-4.1-mini`, then `gpt-4o-mini` |
 | `OPENAI_BASE_URL` | OpenAI | Any OpenAI compatible endpoint |
-| `OPENAI_TTS_MODEL` | `gpt-4o-mini-tts` | Model for the spoken voice |
-| `OPENAI_STT_MODEL` | `gpt-4o-mini-transcribe` | Model for speech to text |
+| `OPENAI_TTS_MODEL` | best available | Model for the spoken voice. Empty tries `gpt-4o-mini-tts`, then `tts-1` |
+| `OPENAI_STT_MODEL` | best available | Model for speech to text. Empty tries `gpt-transcribe`, then `gpt-4o-transcribe`, then `gpt-4o-mini-transcribe` |
 | `GEMINI_API_KEY` | empty | Alternative provider for single-entry understanding only |
 | `ANTHROPIC_API_KEY` | empty | Alternative provider for single-entry understanding only |
 
 `.env` is read at startup and is ignored by git. Never commit it.
+
+If a model is not available on your key, the app moves to the next one in its list and remembers the one that works. `/health` shows which models are in use.
 
 ## How voice works
 
@@ -153,6 +155,8 @@ While listening, the owner always knows the app is hearing them:
 - the **words appear large on screen** as they are spoken
 - a status pill: *listening · speak now*, *hearing you…*, *got it*, *thinking…*, *speaking…*
 - after silence it says *“i did not hear anything”*, retries twice, then pauses
+
+On phones, sound only works after a tap, so the app wakes one shared audio engine on the first touch. The AI voice, the chimes and the silence detection all use it, which is what makes speaking and listening work on iPhone and Android.
 
 ## Architecture
 
@@ -238,10 +242,10 @@ sequenceDiagram
 
 | Integration | Used for | Needs | Without it |
 | --- | --- | --- | --- |
-| **OpenAI Chat Completions** (`gpt-4o-mini`) | Understanding messy speech, talk mode with tool calls, written insights | `OPENAI_API_KEY` | Rules parser and scripted routines |
+| **OpenAI Chat Completions** (`gpt-5.4-mini`, with fallbacks) | Understanding messy speech, talk mode with tool calls, written insights | `OPENAI_API_KEY` | Rules parser and scripted routines |
 | **OpenAI function calling** | Talk mode tools: `add_entry`, `get_balance`, `list_dues`, `today_summary`, `make_reminder`, `undo_last` | `OPENAI_API_KEY` | Scripted voice routines |
 | **OpenAI text to speech** (`gpt-4o-mini-tts`) | A natural voice for read backs and answers, with a voice picker | `OPENAI_API_KEY` | The phone's own voice |
-| **OpenAI speech to text** (`gpt-4o-mini-transcribe`) | Accurate Tamil and English transcription | `OPENAI_API_KEY` | Browser speech engine |
+| **OpenAI speech to text** (`gpt-transcribe`, with fallbacks) | Accurate Tamil, English and mixed transcription. Language is detected, not forced | `OPENAI_API_KEY` | Browser speech engine |
 | **OpenAI vision** | Reading entries from a photo of a paper notebook | `OPENAI_API_KEY` | Paste text import |
 | **Gemini or Anthropic** | Alternative provider for single-entry understanding | `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` | Rules parser |
 | **Web Speech API** | In-browser speech to text and text to speech | A supporting browser | Typing, and text always on screen |

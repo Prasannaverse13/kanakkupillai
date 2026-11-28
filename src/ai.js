@@ -70,21 +70,9 @@ async function callAnthropic(text) {
 }
 
 async function callOpenAI(text) {
-  // Works with any OpenAI compatible endpoint (OpenAI, Groq, Sarvam, local) via OPENAI_BASE_URL.
-  const base = process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
-  const res = await fetch(`${base}/chat/completions`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
-    body: JSON.stringify({
-      model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
-      temperature: 0,
-      response_format: { type: 'json_object' },
-      messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: text }],
-    }),
-  });
-  if (!res.ok) throw new Error(`openai ${res.status}`);
-  const data = await res.json();
-  return data.choices?.[0]?.message?.content;
+  // Shares the model list and fallback in openai.js. Works with any OpenAI compatible endpoint.
+  const msg = await require('./openai').chat([{ role: 'system', content: SYSTEM }, { role: 'user', content: text }], { json: true, ms: 12000 });
+  return msg?.content;
 }
 
 function sanitise(obj, rules) {

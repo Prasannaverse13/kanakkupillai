@@ -4,6 +4,27 @@
 import { S, LANGS, toast } from './core.js';
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+// One shared audio engine. Phones only allow sound and mic analysis after a tap,
+// so we create and wake it on the very first touch and reuse it everywhere.
+let actx = null;
+export function audioCtx() {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume().catch(() => {});
+  } catch { actx = null; }
+  return actx;
+}
+function unlockAudio() {
+  const ctx = audioCtx();
+  try { // a silent blip makes iOS treat audio as user started
+    const b = ctx.createBuffer(1, 1, 22050); const src = ctx.createBufferSource();
+    src.buffer = b; src.connect(ctx.destination); src.start(0);
+  } catch { /* noop */ }
+  try { if ('speechSynthesis' in window && !unlockAudio.tts) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); unlockAudio.tts = true; } } catch { /* noop */ }
+}
+['pointerdown', 'touchend', 'keydown'].forEach((ev) => window.addEventListener(ev, unlockAudio, { passive: true }));
+
 export const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 // Browser speech engines in Edge, Brave and app windows often exist but fail silently.
@@ -63,27 +84,27 @@ function listenDevice({ lang, continuous = true, onText, onEnd, maxMs = 60000 })
 }
 
 // Record, then send to OpenAI for text. Stops on silence so it still feels hands-free.
-function listenOpenAI({ lang, onText, onEnd, onStatus, maxMs = 45000, silenceMs = 1600 }) {
-  let rec; let stream; let ctx; let raf; let aborted = false; let stopped = false;
+function listenOpenAI({ lang, onText, onEnd, onStatus, onLevel, maxMs = 45000, silenceMs = 1500 }) {
+  let rec; let stream; let src; let raf; let aborted = false; let stopped = false;
   const chunks = [];
   const finish = async () => {
     if (stopped) return; stopped = true;
     cancelAnimationFrame(raf);
     try { rec?.state !== 'inactive' && rec.stop(); } catch { /* noop */ }
   };
-  navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => {
+  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then((s) => {
     if (aborted) { s.getTracks().forEach((t) => t.stop()); return; }
     stream = s;
     const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
     rec = new MediaRecorder(s, type ? { mimeType: type } : undefined);
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     rec.onstop = async () => {
-      stream.getTracks().forEach((t) => t.stop()); ctx?.close?.();
+      stream.getTracks().forEach((t) => t.stop()); try { src?.disconnect(); } catch { /* noop */ } onLevel?.(0);
       if (aborted) return;
       onStatus?.('thinking…');
       try {
         const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-        if (blob.size < 2000) { onEnd?.(''); return; }
+        if (blob.size < 1500) { onEnd?.(''); return; }
         const res = await fetch(`/api/transcribe?lang=${lang}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob });
         const json = await res.json().catch(() => ({}));
         if (!res.ok) { console.warn('[voice] transcribe failed', res.status, json); toast(json.error ? `openai: ${String(json.error).slice(0, 80)}` : 'could not reach openai'); }
@@ -93,22 +114,31 @@ function listenOpenAI({ lang, onText, onEnd, onStatus, maxMs = 45000, silenceMs 
       } catch { toast('could not hear that. try again?'); onEnd?.(''); }
     };
     rec.start(250);
-    // silence detection
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const an = ctx.createAnalyser(); an.fftSize = 512;
-    ctx.createMediaStreamSource(s).connect(an);
-    const buf = new Uint8Array(an.fftSize);
+    // silence detection on the shared, already unlocked audio engine
+    const ctx = audioCtx();
+    let an = null;
+    try { an = ctx.createAnalyser(); an.fftSize = 1024; src = ctx.createMediaStreamSource(s); src.connect(an); } catch { an = null; }
+    const buf = new Uint8Array(an ? an.fftSize : 1);
     let heard = false; let quietSince = performance.now(); const t0 = performance.now();
-    let floor = 0; let n = 0;
+    let floor = 0; let n = 0; let live = false; let smooth = 0;
     const tick = () => {
-      an.getByteTimeDomainData(buf);
-      let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
+      if (stopped) return;
       const now = performance.now();
-      if (now - t0 < 350) { floor = (floor * n + peak) / (n + 1); n += 1; } // learn room noise first
-      const gate = Math.max(4, floor * 1.8 + 3); // quiet laptop mics still count
-      if (now - t0 > 350 && peak > gate) { if (!heard) onText?.('', '…'); heard = true; quietSince = now; }
-      const longQuiet = !heard && now - t0 > 7000; // never wait forever: send what we have
-      if ((heard && now - quietSince > silenceMs) || longQuiet || now - t0 > maxMs) { finish(); return; }
+      let rms = 0;
+      if (an && ctx.state === 'running') {
+        an.getByteTimeDomainData(buf);
+        let sum = 0; for (const v of buf) sum += (v - 128) ** 2;
+        rms = Math.sqrt(sum / buf.length);
+        if (rms > 0.4) live = true; // the analyser is really getting sound
+      }
+      smooth = smooth * 0.7 + Math.min(1, rms / 18) * 0.3;
+      onLevel?.(live ? smooth : 0.2 + Math.abs(Math.sin(now / 300)) * 0.15);
+      if (now - t0 < 400) { floor = (floor * n + rms) / (n + 1); n += 1; } // learn room noise first
+      const gate = Math.max(2.2, floor * 2 + 1.5);
+      if (now - t0 > 400 && rms > gate) { if (!heard) onText?.('', '…'); heard = true; quietSince = now; }
+      // If the phone gives no sound level at all, never cut the owner off: wait for a tap or the time limit.
+      const giveUp = live && !heard && now - t0 > 8000;
+      if ((heard && now - quietSince > silenceMs) || giveUp || now - t0 > maxMs) { finish(); return; }
       raf = requestAnimationFrame(tick);
     };
     tick();
@@ -128,9 +158,12 @@ export function listen(opts) {
 }
 
 // ---------- speech out ----------
-let audioEl = null;
+let playing = null; // { stop }
+let speakSeq = 0;
 export function stopSpeaking() {
-  if (audioEl) { audioEl.pause(); audioEl = null; }
+  speakSeq += 1;
+  try { playing?.stop(); } catch { /* noop */ }
+  playing = null;
   if ('speechSynthesis' in window) speechSynthesis.cancel();
 }
 
@@ -144,33 +177,50 @@ function speakDevice(text, lang) {
     u.voice = voices.find((v) => v.lang === want) || voices.find((v) => v.lang.startsWith(want.slice(0, 2))) || null;
     u.lang = want;
     u.rate = 0.98;
-    u.onend = resolve; u.onerror = resolve;
+    let done = false; const end = () => { if (!done) { done = true; resolve(); } };
+    u.onend = end; u.onerror = end;
+    playing = { stop: () => { speechSynthesis.cancel(); end(); } };
     speechSynthesis.speak(u);
-    setTimeout(resolve, Math.min(20000, 2500 + text.length * 90));
+    setTimeout(end, Math.min(20000, 2500 + text.length * 90));
+  });
+}
+
+// Play mp3 bytes through the shared engine (works on iPhone after the first tap).
+async function playBytes(bytes, seq) {
+  const ctx = audioCtx();
+  if (!ctx) throw new Error('no audio');
+  const audio = await ctx.decodeAudioData(bytes);
+  if (seq !== speakSeq) return;
+  await new Promise((resolve) => {
+    const src = ctx.createBufferSource();
+    src.buffer = audio; src.connect(ctx.destination);
+    let done = false; const end = () => { if (!done) { done = true; resolve(); } };
+    src.onended = end;
+    playing = { stop: () => { try { src.stop(); } catch { /* noop */ } end(); } };
+    src.start(0);
+    setTimeout(end, audio.duration * 1000 + 1500); // never hang the conversation
   });
 }
 
 export async function speak(text, lang = S.lang, voice) {
   stopSpeaking();
+  const seq = speakSeq;
   if (!text) return;
   const v = voice || S.data?.profile?.voice || 'coral';
   if (S.data?.openai && v !== 'device') {
     try {
       const res = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, voice: v }) });
       if (!res.ok) throw new Error('tts');
-      const url = URL.createObjectURL(await res.blob());
-      const a = new Audio(url);
-      audioEl = a;
-      await new Promise((resolve) => {
-        a.onended = resolve; a.onerror = resolve; a.onpause = resolve;
-        a.play().catch(resolve);
-      });
-      URL.revokeObjectURL(url);
-      if (audioEl === a) audioEl = null;
+      const bytes = await res.arrayBuffer();
+      if (seq !== speakSeq) return; // stopped while loading
+      await playBytes(bytes, seq);
+      playing = null;
       return;
-    } catch { /* fall back to the phone voice */ }
+    } catch (err) { console.warn('[voice] openai voice failed, using phone voice', err); }
   }
+  if (seq !== speakSeq) return;
   await speakDevice(text, lang);
+  playing = null;
 }
 
 // ---------- the three voice blobs ----------
@@ -196,7 +246,7 @@ export function blobMeter(container) {
   // Using the mic twice at once breaks recognition on iOS and when OpenAI records.
   if (isIOS || sttMode() === 'openai' || !navigator.mediaDevices?.getUserMedia) fake();
   else {
-    navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => {
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then((s) => {
       if (!alive) { s.getTracks().forEach((t) => t.stop()); return; }
       stream = s; ctx = new (window.AudioContext || window.webkitAudioContext)();
       const an = ctx.createAnalyser(); an.fftSize = 256;
@@ -214,18 +264,17 @@ export function blobMeter(container) {
   }
   return {
     bump: () => { boost = 0.35; },
+    level: (l) => { boost = Math.max(boost, Math.min(0.6, l * 0.7)); },
     stop: () => { alive = false; cancelAnimationFrame(raf); stream?.getTracks().forEach((t) => t.stop()); ctx?.close?.(); },
   };
 }
 
 // ---------- feedback while listening ----------
-let chimeCtx = null;
 // A short two-note chime so the owner knows exactly when to start speaking.
 export function chime(kind = 'start') {
   try {
-    chimeCtx = chimeCtx || new (window.AudioContext || window.webkitAudioContext)();
-    const ctx = chimeCtx;
-    if (ctx.state === 'suspended') ctx.resume();
+    const ctx = audioCtx();
+    if (!ctx) return;
     const notes = kind === 'start' ? [660, 880] : kind === 'got' ? [880, 660] : [440, 330];
     notes.forEach((f, i) => {
       const o = ctx.createOscillator(); const g = ctx.createGain();
@@ -245,6 +294,7 @@ export function micLevel(onLevel) {
     const tick = () => { if (!alive) return; t += 0.06; onLevel(0.15 + Math.abs(Math.sin(t)) * 0.15); raf = requestAnimationFrame(tick); };
     tick();
   };
+  if (sttMode() === 'openai') return () => {}; // the recorder reports the level itself
   if (isIOS || !navigator.mediaDevices?.getUserMedia) fake();
   else {
     navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then((s) => {
