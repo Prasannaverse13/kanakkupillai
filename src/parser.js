@@ -12,7 +12,7 @@ const WORDS = {
   payment: [
     'paid', 'pay panna', 'pay pannaru', 'returned', 'gave back', 'settled',     'kuduthaar', 'koduthaar', 'kuduthanga', 'koduthanga', 'kuduthar',
     'katti', 'kattinaar', 'kattinanga', 'thirupi', 'thiruppi', 'vandhuchu', 'vanthuchu',
-    'received', 'got',     'கொடுத்தார்', 'குடுத்தார்', 'கட்டினார்', 'கட்டினாங்க', 'திருப்பி', 'வந்துச்சு',
+    'received', 'got',     'கொடுத்தார்', 'குடுத்தார்', 'கொடுத்தாங்க', 'குடுத்தாங்க', 'கட்டி', 'கட்டினார்', 'கட்டினாங்க', 'கட்டிட்டாங்க', 'திருப்பி', 'வந்துச்சு',
   ],
   credit: [
     'kadan', 'kadana', 'credit', 'baaki', 'baki',

@@ -78,12 +78,29 @@ function seed() {
 
 // --- name matching -------------------------------------------------------
 
+// Tamil script to rough English letters, so "ராமு" finds the customer saved as "Ramu".
+const TA_VOWEL = { 'அ': 'a', 'ஆ': 'aa', 'இ': 'i', 'ஈ': 'ii', 'உ': 'u', 'ஊ': 'uu', 'எ': 'e', 'ஏ': 'ee', 'ஐ': 'ai', 'ஒ': 'o', 'ஓ': 'oo', 'ஔ': 'au' };
+const TA_CONS = { 'க': 'k', 'ங': 'ng', 'ச': 's', 'ஞ': 'nj', 'ட': 't', 'ண': 'n', 'த': 'th', 'ந': 'n', 'ப': 'p', 'ம': 'm', 'ய': 'y', 'ர': 'r', 'ல': 'l', 'வ': 'v', 'ழ': 'zh', 'ள': 'l', 'ற': 'r', 'ன': 'n', 'ஜ': 'j', 'ஷ': 'sh', 'ஸ': 's', 'ஹ': 'h' };
+const TA_SIGN = { 'ா': 'aa', 'ி': 'i', 'ீ': 'ii', 'ு': 'u', 'ூ': 'uu', 'ெ': 'e', 'ே': 'ee', 'ை': 'ai', 'ொ': 'o', 'ோ': 'oo', 'ௌ': 'au', '்': '' };
+function latin(text) {
+  const chars = [...String(text || '')];
+  let out = '';
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i];
+    if (TA_CONS[ch]) {
+      const next = chars[i + 1];
+      if (next in TA_SIGN) { out += TA_CONS[ch] + TA_SIGN[next]; i += 1; } else out += `${TA_CONS[ch]}a`;
+    } else if (TA_VOWEL[ch]) out += TA_VOWEL[ch];
+    else if (!(ch in TA_SIGN)) out += ch;
+  }
+  return out;
+}
+
 function phonetic(name) {
-  return String(name || '')
-    .toLowerCase()
-    .replace(/\s(ji|anna|akka|bhai|bhaiya|didi|sir|amma|thambi)$/, '')
-    .replace(/(.)\1+/g, '$1') // raamu -> ramu
-    .replace(/([kgcjtdpb])h/g, '$1') // bh -> b, th -> t
+  return latin(String(name || '').toLowerCase())
+    .replace(/(.)\1+/g, '$1') // raamu -> ramu, akka -> aka
+    .replace(/\s(ji|ana|aka|bai|baiya|didi|sir|ama|tambi|thambi)$/, '')
+    .replace(/([kgcjtdpbsz])h/g, '$1') // bh -> b, th -> t, zh -> z
     .replace(/[aeiou]+$/, '') // trailing vowels drift in speech
     .replace(/[^\p{L}\p{M}]/gu, '');
 }

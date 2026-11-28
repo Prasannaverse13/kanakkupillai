@@ -9,6 +9,7 @@ const cases = [
   ['ராமுவுக்கு இருநூறு கடன் கொடுத்தேன்', { type: 'credit', name: 'ராமு', amount: 200, lang: 'ta' }],
   ['Murugan anna kitta rendu aayiram kadan', { type: 'credit', name: 'Murugan anna', amount: 2000 }],
   ['Selvi akka 300 katti', { type: 'payment', name: 'Selvi akka', amount: 300 }],
+  ['செல்வி அக்கா முன்னூறு ரூபாய் கட்டி', { type: 'payment', amount: 300, lang: 'ta' }],
   ['Kumar anna ku 500 kadan', { type: 'credit', name: 'Kumar anna', amount: 500, lang: 'ta' }],
   ['Kumar paid 500', { type: 'payment', name: 'Kumar', amount: 500, lang: 'en' }],
   ['Raju ku irunooru paal kadan', { type: 'credit', name: 'Raju', amount: 200, item: 'milk' }],
